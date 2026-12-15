@@ -190,7 +190,7 @@
 import Contenteditable from './contenteditable'
 import Upload from './upload'
 import { IconRouteAltLeft, IconSortDescending2, IconDotsVertical, IconTrashX, IconBolt, IconInnerShadowTop, IconPencil } from '@tabler/icons-vue'
-import ConditionsModal from './conditions_modal'
+import { defineAsyncComponent } from 'vue'
 import ReplaceButton from './replace'
 import GoogleDriveDocumentSettings from './google_drive_document_settings'
 import Field from './field'
@@ -203,7 +203,7 @@ export default {
     Contenteditable,
     IconInnerShadowTop,
     IconRouteAltLeft,
-    ConditionsModal,
+    ConditionsModal: defineAsyncComponent(() => import(/* webpackChunkName: "builder-components" */ './conditions_modal')),
     ReplaceButton,
     GoogleDriveDocumentSettings,
     IconSortDescending2,
@@ -313,7 +313,7 @@ export default {
             'Content-Type': 'application/json'
           }
         }),
-        import(/* webpackChunkName: "dynamic-editor" */ './dynamic_document')
+        import(/* webpackChunkName: "dynamic-editor", webpackMode: "lazy" */ './dynamic_document')
       ]).then(async ([resp, _]) => {
         const dynamicDocument = await resp.json()
 
