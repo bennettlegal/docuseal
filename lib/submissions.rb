@@ -211,7 +211,7 @@ module Submissions
     return if email.blank?
     return if email.is_a?(Numeric)
 
-    email = email.to_s.tr('/', ',')
+    email = email.to_s.tr('/;', ',,').delete_suffix('.')
 
     return email.downcase.sub(/@gmail?\z/i, '@gmail.com') if email.match?(/@gmail?\z/i)
 

@@ -30,3 +30,4 @@
 /docuseal
 .DS_Store
 .env
+**/*.onnx
