@@ -35,7 +35,10 @@ class SubmitFormDownloadController < ApplicationController
       elsif BennettDocumentReference.enabled_for?(submission)
         BennettDocumentReference.preview_attachments(@submitter)
       else
-        submission.schema_documents.preload(:blob)
+        schema = Submissions.filtered_conditions_schema(submission, include_submitter_uuid: @submitter.uuid)
+        documents_index = submission.schema_documents.preload(:blob).index_by(&:uuid)
+
+        schema.filter_map { |item| documents_index[item['attachment_uuid']] }
       end
 
     urls = attachments.map do |attachment|
