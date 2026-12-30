@@ -8,125 +8,188 @@
 # The pages go through DocuSeal's own upload code, the same as a file staff
 # upload in the editor. Nothing is sent from here: JUD reads the template back
 # and creates the submission in a separate call.
+#
+# People sign what this makes, so nothing is guessed or corrected: a call that
+# is not exactly right is refused before anything is saved.
 module BennettPdfTemplate
   FIELD_TYPES = %w[signature initials date checkbox text].freeze
   MAX_DOCUMENTS = 5
   MAX_SUBMITTERS = 5
   MAX_FIELDS = 100
-  AREA_SIDES = %i[x y w h].freeze
+
+  TEXT = ->(value) { value.is_a?(String) && value.present? && value.exclude?("\0") }
+  WHOLE = ->(value) { value.is_a?(Integer) && value.between?(0, 10_000) }
+  FRACTION = ->(value) { (value.is_a?(Float) || value.is_a?(Integer)) && value.between?(0, 1) }
+  YES_NO = ->(value) { [true, false].include?(value) }
+
+  DOCUMENT = { 'name' => TEXT, 'file' => TEXT }.freeze
+  SUBMITTER = { 'name' => TEXT, 'order' => WHOLE }.freeze
+  LIST = ->(value) { value.is_a?(Array) }
+  OBJECT = ->(value) { value.is_a?(Hash) }
+
+  CALL = { 'documents' => LIST, 'submitters' => LIST, 'fields' => LIST }.freeze
+  FIELD = { 'name' => TEXT, 'role' => TEXT, 'type' => FIELD_TYPES.method(:include?), 'areas' => LIST }.freeze
+  FIELD_OPTIONS = { 'title' => TEXT, 'description' => TEXT, 'default_value' => TEXT, 'required' => YES_NO,
+                    'readonly' => YES_NO, 'preferences' => OBJECT }.freeze
+  PREFERENCES = { 'format' => TEXT }.freeze
+  AREA = { 'document' => WHOLE, 'page' => WHOLE, 'x' => FRACTION, 'y' => FRACTION, 'w' => FRACTION,
+           'h' => FRACTION }.freeze
 
   Invalid = Class.new(StandardError)
 
   module_function
 
   def create!(source, params, author:)
-    spec = permitted(params)
-    files = build_files(spec[:documents])
-    submitters = build_submitters(spec[:submitters])
+    name, external_id, folder_name = read_labels(params)
+    documents, submitters, fields = read(params[:bennett_pdf])
+
     template = author.account.templates.new(
-      author:, submitters:, name: params[:name].presence || source.name, external_id: params[:external_id].presence,
-      source: :api, shared_link: false, preferences: { 'submitters_order' => 'preserved' },
-      folder: TemplateFolders.find_or_create_by_name(author, params[:folder_name])
+      author:, name: name || source.name, external_id:, source: :api, shared_link: false,
+      preferences: { 'submitters_order' => 'preserved' },
+      submitters: submitters.map { |submitter| submitter.merge('uuid' => SecureRandom.uuid) },
+      folder: TemplateFolders.find_or_create_by_name(author, folder_name)
     )
 
     Templates.maybe_assign_access(template)
 
     template.save!
 
-    fill!(template, files, spec[:fields])
+    fill!(template, documents, fields)
   end
 
   # The page images are made on other database connections, so this cannot be
   # one transaction. A template that cannot be finished is removed instead.
-  def fill!(template, files, fields)
-    documents, = Templates::CreateAttachments.call(template, { files: })
+  def fill!(template, documents, fields)
+    files = documents.map do |document|
+      ActionDispatch::Http::UploadedFile.new(
+        tempfile: StringIO.new(document['data']), filename: "#{document['name'].tr('/', '-')}.pdf",
+        type: Templates::CreateAttachments::PDF_CONTENT_TYPE
+      )
+    end
+
+    attachments, = Templates::CreateAttachments.call(template, { files: })
 
     template.update!(
-      schema: documents.map { |doc| { attachment_uuid: doc.uuid, name: FilenameUtils.basename(doc.blob[:filename]) } },
-      fields: build_fields(fields, template.submitters, documents)
+      schema: attachments.map do |attachment|
+        { attachment_uuid: attachment.uuid, name: FilenameUtils.basename(attachment.blob[:filename]) }
+      end,
+      fields: build_fields(fields, template.submitters, attachments)
     )
 
     template
-  rescue StandardError => e
+  rescue StandardError
     template.destroy!
 
-    raise e unless e.is_a?(Templates::CreateAttachments::PdfEncrypted) || e.is_a?(Pdfium::PdfiumError)
-
-    raise Invalid, 'A document could not be read'
+    raise
   end
 
-  def permitted(params)
-    params.require(:bennett_pdf).permit(
-      documents: %i[name file],
-      submitters: %i[name order],
-      fields: [:name, :role, :type, :title, :description, :required, :readonly, :default_value,
-               { preferences: {}, areas: %i[document page x y w h] }]
-    )
-  end
-
-  def build_files(documents)
-    check(documents, MAX_DOCUMENTS, 'documents').map do |document|
-      data = Base64.strict_decode64(document[:file].to_s)
-
-      raise Invalid, 'Every document must be a named PDF' unless document[:name].present? && data.start_with?('%PDF-')
-
-      ActionDispatch::Http::UploadedFile.new(
-        tempfile: StringIO.new(data), filename: "#{document[:name].tr('/', '-')}.pdf",
-        type: Templates::CreateAttachments::PDF_CONTENT_TYPE
-      )
-    rescue ArgumentError
-      raise Invalid, 'Every document must be a named PDF'
-    end
-  end
-
-  def build_submitters(submitters)
-    items = check(submitters, MAX_SUBMITTERS, 'submitters').map do |submitter|
-      { 'name' => submitter[:name].to_s.strip, 'uuid' => SecureRandom.uuid, 'order' => Integer(submitter[:order]) }
-    end
-
-    return items if items.pluck('name').all?(&:present?) && items.pluck('name').uniq.size == items.size
-
-    raise Invalid, 'Every submitter needs its own name'
-  rescue ArgumentError, TypeError
-    raise Invalid, 'Every submitter needs an order'
-  end
-
-  def build_fields(fields, submitters, documents)
+  def build_fields(fields, submitters, attachments)
     uuids = submitters.to_h { |submitter| submitter.values_at('name', 'uuid') }
 
-    check(fields, MAX_FIELDS, 'fields').map do |field|
-      raise Invalid, "Unknown field type: #{field[:type]}" unless FIELD_TYPES.include?(field[:type])
-      raise Invalid, "Unknown field role: #{field[:role]}" unless uuids[field[:role]]
+    fields.map do |field|
+      areas = field['areas'].map do |area|
+        area.except('document').merge('attachment_uuid' => attachments[area['document']].uuid)
+      end
 
-      {
-        'uuid' => SecureRandom.uuid, 'submitter_uuid' => uuids[field[:role]],
-        'name' => field[:name].to_s, 'type' => field[:type],
-        'required' => field[:required] != false, 'readonly' => field[:readonly] == true,
-        'title' => field[:title], 'description' => field[:description], 'default_value' => field[:default_value],
-        'preferences' => field[:preferences].to_h, 'areas' => build_areas(field[:areas], documents)
-      }.compact
+      { 'uuid' => SecureRandom.uuid, 'submitter_uuid' => uuids[field['role']], 'required' => true, 'readonly' => false,
+        'preferences' => {}, **field.except('role'), 'areas' => areas }
     end
   end
 
-  def build_areas(areas, documents)
-    Array.wrap(areas).map do |area|
-      index, page = area.values_at(:document, :page).map { |value| Integer(value) }
-      x, y, w, h = area.values_at(*AREA_SIDES).map { |value| Float(value) }
-      document = documents[index] unless index.negative?
+  def read_labels(params)
+    params.values_at(:name, :external_id, :folder_name).map do |label|
+      next if label.nil? || label == ''
 
-      raise Invalid, 'A field is not on a page' unless
-        document && page.between?(0, document.metadata['pdf']['number_of_pages'] - 1) &&
-        x >= 0 && y >= 0 && w.positive? && h.positive? && x + w <= 1 && y + h <= 1
+      refuse('The name, external_id and folder_name must be text') unless TEXT.call(label)
 
-      { 'x' => x, 'y' => y, 'w' => w, 'h' => h, 'page' => page, 'attachment_uuid' => document.uuid }
+      label
     end
-  rescue ArgumentError, TypeError
-    raise Invalid, 'A field is not on a page'
   end
 
-  def check(items, limit, label)
-    return items if items.is_a?(Array) && items.size.between?(1, limit)
+  def read(value)
+    value = value.to_unsafe_h if value.is_a?(ActionController::Parameters)
+    spec = check(value, CALL, {}, 'bennett_pdf')
+    documents = read_documents(spec['documents'])
+    submitters = read_submitters(spec['submitters'])
 
-    raise Invalid, "Send between 1 and #{limit} #{label}"
+    [documents, submitters, read_fields(spec['fields'], submitters, documents.pluck('pages'))]
+  end
+
+  def read_documents(documents)
+    check_list(documents, MAX_DOCUMENTS, DOCUMENT, {}, 'document').map do |document|
+      data = Base64.strict_decode64(document['file'])
+
+      refuse('Every document must be a PDF') unless data.start_with?('%PDF-')
+
+      { 'name' => document['name'], 'data' => data, 'pages' => count_pages(data) }
+    rescue ArgumentError
+      refuse('Every document must be a base64 PDF')
+    end
+  end
+
+  # DocuSeal would save an encrypted file as a new, different one.
+  def count_pages(data)
+    pdf = Pdfium::Document.open_bytes(data)
+
+    refuse('A document is encrypted') if pdf.encrypted?
+
+    pdf.page_count
+  rescue Pdfium::PdfiumError
+    refuse('A document could not be read')
+  ensure
+    pdf&.close
+  end
+
+  def read_submitters(submitters)
+    items = check_list(submitters, MAX_SUBMITTERS, SUBMITTER, {}, 'submitter')
+
+    refuse('Every submitter needs its own name') if items.uniq { |item| item['name'].squish.downcase }.size < items.size
+
+    items
+  end
+
+  def read_fields(fields, submitters, pages)
+    items = check_list(fields, MAX_FIELDS, FIELD, FIELD_OPTIONS, 'field')
+    signing = items.select { |field| field['type'] == 'signature' && field['required'] != false && !field['readonly'] }
+
+    refuse('A field is for someone who is not a submitter') if (items.pluck('role') - submitters.pluck('name')).any?
+    refuse('Every submitter needs a required signature') if (submitters.pluck('name') - signing.pluck('role')).any?
+
+    items.each do |field|
+      check(field['preferences'], {}, PREFERENCES, 'preferences') if field.key?('preferences')
+
+      # A consent box is shown on the signing page only. Anything else has to be somewhere on the paper.
+      refuse("#{field['name']} is not on a page") if field['areas'].empty? && field['type'] != 'checkbox'
+
+      field['areas'].each { |area| check_area(area, pages) }
+    end
+  end
+
+  def check_area(area, pages)
+    x, y, w, h = check(area, AREA, {}, 'area').values_at('x', 'y', 'w', 'h')
+
+    return if area['page'] < pages.fetch(area['document'], 0) && w.positive? && h.positive? && x + w <= 1 && y + h <= 1
+
+    refuse('A field is not on a page')
+  end
+
+  def check_list(items, limit, required, optional, label)
+    refuse("Send between 1 and #{limit} #{label}s") unless items.size.between?(1, limit)
+
+    items.each { |item| check(item, required, optional, label) }
+  end
+
+  def check(item, required, optional, label)
+    refuse("Every #{label} must be an object") unless item.is_a?(Hash)
+
+    wrong = (required.keys - item.keys) + item.reject { |key, value| { **required, **optional }[key]&.call(value) }.keys
+
+    refuse("Missing, unknown or wrong in #{label}: #{wrong.uniq.join(', ').truncate(200)}") if wrong.any?
+
+    item
+  end
+
+  def refuse(message)
+    raise Invalid, message
   end
 end

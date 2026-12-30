@@ -51,7 +51,7 @@ module Api
       SearchEntries.enqueue_reindex(template)
 
       render json: Templates::SerializeForApi.call(template)
-    rescue BennettPdfTemplate::Invalid, ActionController::ParameterMissing => e
+    rescue BennettPdfTemplate::Invalid => e
       render json: { error: e.message }, status: :unprocessable_content
     end
   end
