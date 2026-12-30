@@ -206,7 +206,31 @@ async function run() {
         assert.equal(row, shown, `${language} fee "${sent}" shown as "${row}"`);
       }
     }
-    console.log('Signer chrome: 8 verification layouts, 8 interactive step panels, and 4 document geometry controls, 2 guided-signing checks, and 12 fee formats passed.');
+    // Two people signing from one inbox: each page says whose turn it is, first
+    // of all, and a name is only ever text.
+    const turns = {
+      en: [['Alex Sample, it is your turn to sign', 'This page is only for Alex Sample. {others} will sign next, on a separate page.'], ['{others}, it is your turn to sign', 'Alex Sample already signed. This page is only for {others}.']],
+      es: [['Alex Sample, es su turno de firmar', 'Esta página es solo para Alex Sample. Después firma {others}, en otra página.'], ['{others}, es su turno de firmar', 'Ya tenemos la firma de Alex Sample. Esta página es solo para {others}.']] };
+    for (const language of ['en', 'es']) {
+      for (const [index, other] of ['Sam Sample', hostile, '{name}'].entries()) {
+        for (const [first, turn] of [[true, { name: 'Alex Sample', signed: [], next: [other] }], [false, { name: other, signed: ['Alex Sample'], next: [] }]]) {
+          await page.goto('about:blank');
+          await page.setContent(`<!doctype html><html lang="${language}"><body class="bennett-signer"><main><div id="document-x"><page-container style="display:block;height:900px"></page-container></div>
+            <submission-form data-language="${language}" data-bennett-turn="${attr(turn)}" data-fields="${attr(fields)}" data-values="${attr({})}" data-submitter="${attr({ uuid: 'me' })}"></submission-form></main></body></html>`);
+          await page.addStyleTag({ content: css });
+          await page.addScriptTag({ content: guideJs });
+          const card = page.locator('.bennett-guide > section').first();
+          assert.deepEqual([await card.locator('h2').textContent(), await card.locator('p').textContent()], turns[language][first ? 0 : 1].map(text => text.replaceAll('{others}', other)), `${language} turn card ${index}`);
+          assert.equal(await page.locator('.bennett-guide img').count(), 0, 'turn card rendered markup from a name');
+          assert.equal(await page.locator('.bennett-guide > section').count(), 2, 'the details card is still there');
+        }
+      }
+      await page.goto('about:blank');
+      await page.setContent(`<!doctype html><html lang="${language}"><body class="bennett-signer"><main><div id="document-x"></div><submission-form data-bennett-turn="null" data-fields="[]"></submission-form></main></body></html>`);
+      await page.addScriptTag({ content: guideJs });
+      assert.equal(await page.locator('.bennett-guide > section').count(), 0, 'a turn card without two people');
+    }
+    console.log('Signer chrome: 8 verification layouts, 8 interactive step panels, and 4 document geometry controls, 2 guided-signing checks, 12 turn cards, and 12 fee formats passed.');
   } finally {
     await browser.close();
   }

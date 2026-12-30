@@ -1,6 +1,7 @@
 /* Bennett Legal guided signing. Progressive enhancement over DocuSeal's signer
-   page: a locked "check your details" card, a page counter and a button that
-   jumps to the place to sign. Reads only data DocuSeal already renders; writes
+   page: whose turn it is when two people sign from one inbox, a locked "check
+   your details" card, a page counter and a button that jumps to the place to
+   sign. Reads only data DocuSeal already renders; writes
    text with textContent; sends no requests. Removing this file restores the
    upstream page. */
 (function () {
@@ -12,14 +13,20 @@
       detailsNote: 'Bennett Legal filled these in for you, and they are locked. If anything is wrong, do not sign. Call us at (972) 972-4969.',
       name: 'Your name', fee: 'Retainer amount', date: 'Date of signing',
       goSign: 'Go to where you sign', page: 'Page', of: 'of',
-      allDone: 'You have filled in everything. Press Complete to finish.'
+      allDone: 'You have filled in everything. Press Complete to finish.',
+      and: ' and ', turnTitle: '{name}, it is your turn to sign',
+      turnSigned: '{others} already signed. This page is only for {name}.',
+      turnNext: 'This page is only for {name}. {others} will sign next, on a separate page.'
     },
     es: {
       detailsTitle: 'Revise sus datos',
       detailsNote: 'Bennett Legal llenó estos datos por usted y no se pueden cambiar. Si algo está mal, no firme. Llámenos al (972) 972-4969.',
       name: 'Su nombre', fee: 'Monto del anticipo', date: 'Fecha de firma',
       goSign: 'Ir a donde firmar', page: 'Página', of: 'de',
-      allDone: 'Ya completó todo. Presione Completar para terminar.'
+      allDone: 'Ya completó todo. Presione Completar para terminar.',
+      and: ' y ', turnTitle: '{name}, es su turno de firmar',
+      turnSigned: 'Ya tenemos la firma de {others}. Esta página es solo para {name}.',
+      turnNext: 'Esta página es solo para {name}. Después firma {others}, en otra página.'
     }
   }
   var LABELS = { FullName: 'name', attorney_fee: 'fee', DateSigned: 'date' }
@@ -55,6 +62,23 @@
       if (!isNaN(date)) return new Intl.DateTimeFormat(locale, { dateStyle: 'long' }).format(date)
     }
     return String(raw)
+  }
+
+  function turn (form, copy) {
+    var who = parse(form.dataset.bennettTurn, null)
+    if (!who) return null
+    // One pass, so a name that looks like a placeholder stays a name.
+    function fill (text, others) {
+      return text.replace(/\{(name|others)\}/g, function (_, key) { return key === 'name' ? who.name : others.join(copy.and) })
+    }
+    var card = el('section', 'bennett-guide-details bennett-guide-turn')
+    card.setAttribute('aria-labelledby', 'bennett-guide-turn-title')
+    var title = el('h2', 'bennett-guide-details__title', fill(copy.turnTitle, []))
+    title.id = 'bennett-guide-turn-title'
+    card.appendChild(title)
+    card.appendChild(el('p', 'bennett-guide-details__note',
+      who.signed.length ? fill(copy.turnSigned, who.signed) : fill(copy.turnNext, who.next)))
+    return card
   }
 
   function details (form, copy, lang) {
@@ -143,8 +167,9 @@
     var pages = Array.prototype.slice.call(document.querySelectorAll('page-container'))
     var guide = el('div', 'bennett-guide')
     guide.lang = lang
-    var card = details(form, copy, lang)
-    if (card) guide.appendChild(card)
+    ;[turn(form, copy), details(form, copy, lang)].forEach(function (card) {
+      if (card) guide.appendChild(card)
+    })
     firstDocument.parentNode.insertBefore(guide, firstDocument)
     if (!pages.length) return
     var nav = navigation(pages, copy)

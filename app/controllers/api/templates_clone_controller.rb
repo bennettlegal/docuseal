@@ -1,11 +1,15 @@
 # frozen_string_literal: true
 
+# Modified by Bennett Legal on 2026-12-30: JUD can send the finished pages of a one-off agreement.
+
 module Api
   class TemplatesCloneController < ApiBaseController
     load_and_authorize_resource :template
 
     def create
       authorize!(:create, @template)
+
+      return create_from_bennett_pdf if params.key?(:bennett_pdf)
 
       ActiveRecord::Associations::Preloader.new(
         records: [@template],
@@ -35,6 +39,20 @@ module Api
       SearchEntries.enqueue_reindex(cloned_template)
 
       render json: Templates::SerializeForApi.call(cloned_template, schema_documents:)
+    end
+
+    private
+
+    def create_from_bennett_pdf
+      template = BennettPdfTemplate.create!(@template, params, author: current_user)
+
+      WebhookUrls.enqueue_events(template, 'template.created')
+
+      SearchEntries.enqueue_reindex(template)
+
+      render json: Templates::SerializeForApi.call(template)
+    rescue BennettPdfTemplate::Invalid => e
+      render json: { error: e.message }, status: :unprocessable_content
     end
   end
 end

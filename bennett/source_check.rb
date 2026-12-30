@@ -48,6 +48,15 @@ module BennettSourceCheck
     'app/controllers/sessions_controller.rb' => ['bennett_staff?', "'/cdn-cgi/access/logout'"],
     'lib/bennett/staff_access.rb' => ['JWT.decode', "algorithms: ['RS256']", 'verify_iss: true', 'verify_aud: true']
   }.freeze
+  # JUD's one-off agreements: the pages it sends, and two people signing from
+  # one inbox under their own names (2026-12-30).
+  ONE_OFF_AGREEMENTS = {
+    'app/controllers/api/templates_clone_controller.rb' =>
+      ['create_from_bennett_pdf if params.key?(:bennett_pdf)', 'BennettPdfTemplate.create!'],
+    'app/controllers/submit_form_controller.rb' => ['BennettSharedInbox.next_signer(@submitter)'],
+    'app/views/submit_form/_submission_form.html.erb' => ['BennettSharedInbox.turn(submitter)'],
+    'lib/submitters/find_remembered_signature.rb' => ['BennettSharedInbox.same_person?(']
+  }.freeze
   LICENSES = %w[LICENSE LICENSE_ADDITIONAL_TERMS].freeze
   AUTHORIZE = 'Submitters::AuthorizedForForm'
 
@@ -78,6 +87,7 @@ module BennettSourceCheck
     end
     verify_tokens!(root, ATTRIBUTION, 'attribution')
     verify_tokens!(root, STAFF_AUTH, 'staff authentication')
+    verify_tokens!(root, ONE_OFF_AGREEMENTS, 'one-off agreement change')
     LICENSES.each { |path| raise Failure, "#{path} missing" if read(root, path).strip.empty? }
     true
   end

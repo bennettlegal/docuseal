@@ -16,6 +16,7 @@ import { PDFDocument } from 'pdf-lib';
 import { chromium } from 'playwright';
 import { emailWithInlineAssets } from './mail-assets.mjs';
 import { runJudRetainerFlows } from './jud-retainer-flows.mjs';
+import { runOneOffAgreement } from './one-off-agreement.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DIR = process.env.SMOKE_DIR;
@@ -331,14 +332,15 @@ async function passEmailCode(page, email, label) {
   await Promise.all([page.waitForNavigation({ waitUntil: 'load', timeout: 60_000 }), input.press('Enter')]);
   if (await page.locator('input[name="one_time_code"]').count()) throw new Error(`${label}: verification code refused`);
 }
-async function completeForm(page, label, requireConsent = false) {
+// `finished` differs only when signing ends on another page, not on DocuSeal's own thank-you.
+async function completeForm(page, label, requireConsent = false, finished = async () => Boolean(await page.locator('#form_completed').count())) {
   await page.waitForSelector('submission-form', { state: 'attached', timeout: 60_000 });
   await sleep(1500);
   const expand = page.locator('#expand_form_button');
   if (await expand.isVisible().catch(() => false)) await expand.click();
   const form = page.locator('#form_container');
   let consentSeen = false;
-  for (let i = 0; i < 12 && !(await page.locator('#form_completed').count()); i++) {
+  for (let i = 0; i < 12 && !(await finished()); i++) {
     const canvas = form.locator('canvas').first();
     if (await canvas.isVisible().catch(() => false)) {
       await screenshot(page, `${label}-sign`);
@@ -355,7 +357,7 @@ async function completeForm(page, label, requireConsent = false) {
     await next.click();
     await sleep(2000);
   }
-  await page.waitForSelector('#form_completed', { state: 'attached', timeout: 60_000 });
+  await until(finished, 60_000, `${label} to finish`);
   if (requireConsent) check(`${label}: client deliberately selected consent`, consentSeen);
   await screenshot(page, `${label}-done`);
 }
@@ -651,6 +653,9 @@ try {
 
   await runJudRetainerFlows({ run, OUT, SIGN, browser, check, step, jud, pdf, mail, signerLink,
     completeForm, events, watch, screenshot, letterhead, until, sha256 });
+  await runOneOffAgreement({ run, OUT, SIGN, check, step, jud, api, pdf, mail, signerLink, signerContext, watch, completeForm, until, sha256,
+    mailCount: async address => (await (await fetch('http://127.0.0.1:8025/api/v1/messages?limit=200')).json())
+      .messages.filter(message => message.To.some(to => to.Address.toLowerCase() === address)).length });
 } catch (error) {
   check('smoke test ran to the end', false, error.message);
 } finally {

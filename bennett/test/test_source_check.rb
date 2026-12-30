@@ -32,6 +32,17 @@ class SourceCheckTest < Minitest::Test
     end
   end
 
+  def test_one_off_agreement_changes_survive_upstream_merges
+    BennettSourceCheck::ONE_OFF_AGREEMENTS.each do |file, needles|
+      needles.each do |needle|
+        original = File.read(File.join(@root, file))
+        BennettTest.edit(@root, file) { |text| text.gsub(needle, 'removed') }
+        refused(/one-off agreement change missing/)
+        File.write(File.join(@root, file), original)
+      end
+    end
+  end
+
   def test_each_mutation_without_recipient_order_is_refused
     BennettSourceCheck::ORDERED.each_key do |file|
       original = File.read(File.join(@root, file))
