@@ -11,7 +11,7 @@ describe 'Bennett shared inbox signing' do
       template.save!
     end
   end
-  let(:submission) { create(:submission, :with_submitters, template:, created_by_user: author) }
+  let(:submission) { create(:submission, :with_submitters, template:, created_by_user: author, source: 'api') }
   let(:people) { submission.submitters.sort_by(&:id) }
 
   before do
@@ -85,6 +85,33 @@ describe 'Bennett shared inbox signing' do
     expect(response.body).not_to include('<submission-form')
   end
 
+  it 'says so before the other person signs, too' do
+    people.second.update!(declined_at: Time.current)
+
+    get "/s/#{people.first.slug}"
+    expect(response).to redirect_to("/s/#{people.second.slug}")
+
+    follow_redirect!
+    expect(response.body).to include('declined')
+    expect(response.body).not_to include('<submission-form')
+  end
+
+  # On a public link, anyone can type the firm's email address.
+  it 'works only for agreements JUD sends' do
+    Submission.sources.keys.without('api').each do |source|
+      submission.update!(source:)
+      people.first.update!(completed_at: nil)
+
+      get "/s/#{people.first.slug}"
+      expect(response.body).to include('data-bennett-turn="null"'), source
+
+      finish(people.first)
+
+      get "/s/#{people.first.slug}"
+      expect(response).to redirect_to("/s/#{people.first.slug}/completed"), source
+    end
+  end
+
   it 'says whose turn it is on both pages, and nothing on anyone else\'s' do
     turn = lambda do |person|
       get "/s/#{person.slug}"
@@ -103,19 +130,19 @@ describe 'Bennett shared inbox signing' do
 
   it 'stops when the lawyer declined, or the agreement closed, or there is no email address' do
     finish(people.first)
-    next_signer = -> { BennettSharedInbox.next_signer(Submitter.find(people.first.id)) }
+    page_instead = -> { BennettSharedInbox.page_instead(Submitter.find(people.first.id)) }
 
-    expect(next_signer.call).to eq(people.second)
+    expect(page_instead.call).to eq(people.second)
 
     [[people.third, { declined_at: Time.current }], [submission, { expire_at: 1.minute.ago }],
      [submission, { archived_at: Time.current }]].each do |record, change|
       record.update!(change)
-      expect(next_signer.call).to be_nil, change.to_s
+      expect(page_instead.call).to be_nil, change.to_s
       record.update!(change.transform_values { nil })
     end
 
     people.first(2).each { |person| person.update!(email: nil) }
-    expect(next_signer.call).to be_nil
+    expect(page_instead.call).to be_nil
   end
 
   it 'does not open the page of someone who only gets a copy' do
@@ -123,9 +150,11 @@ describe 'Bennett shared inbox signing' do
     submission.update!(template_submitters: submission.template_submitters.map do |item|
       item['uuid'] == second ? item.merge('is_viewer' => true) : item
     end)
+    expect(BennettSharedInbox.turn(Submitter.find(people.second.id))).to be_nil
+
     finish(people.first)
 
-    expect(BennettSharedInbox.next_signer(Submitter.find(people.first.id))).to be_nil
+    expect(BennettSharedInbox.page_instead(Submitter.find(people.first.id))).to be_nil
   end
 
   describe 'saved signatures' do

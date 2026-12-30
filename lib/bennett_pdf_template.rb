@@ -16,6 +16,11 @@ module BennettPdfTemplate
   MAX_DOCUMENTS = 5
   MAX_SUBMITTERS = 5
   MAX_FIELDS = 100
+  MAX_PAGES = 200
+  # DocuSeal draws every page at one width, so a very tall page is a very big picture.
+  MAX_PAGE_SHAPE = 5
+  # What someone has to do themselves: DocuSeal takes a value that is already there as done.
+  BY_HAND = %w[signature initials checkbox].freeze
 
   TEXT = ->(value) { value.is_a?(String) && value.present? && value.exclude?("\0") }
   WHOLE = ->(value) { value.is_a?(Integer) && value.between?(0, 10_000) }
@@ -133,12 +138,22 @@ module BennettPdfTemplate
     pdf = Pdfium::Document.open_bytes(data)
 
     refuse('A document is encrypted') if pdf.encrypted?
+    refuse("Every document must have 1 to #{MAX_PAGES} pages") unless pdf.page_count.between?(1, MAX_PAGES)
+    refuse('A page could not be read') unless pdf.page_count.times.all? { |index| page_shape_ok?(pdf, index) }
 
     pdf.page_count
   rescue Pdfium::PdfiumError
     refuse('A document could not be read')
   ensure
     pdf&.close
+  end
+
+  def page_shape_ok?(pdf, index)
+    short, long = pdf.page_size(index)&.sort
+
+    pdf.get_page(index).close if short
+
+    short.to_f.positive? && long <= short * MAX_PAGE_SHAPE
   end
 
   def read_submitters(submitters)
@@ -158,6 +173,10 @@ module BennettPdfTemplate
 
     items.each do |field|
       check(field['preferences'], {}, PREFERENCES, 'preferences') if field.key?('preferences')
+
+      if BY_HAND.include?(field['type']) && (field.key?('default_value') || field['readonly'])
+        refuse("#{field['name']} has to be filled in by the person")
+      end
 
       # A consent box is shown on the signing page only. Anything else has to be somewhere on the paper.
       refuse("#{field['name']} is not on a page") if field['areas'].empty? && field['type'] != 'checkbox'

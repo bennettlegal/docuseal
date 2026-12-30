@@ -53,9 +53,17 @@ module BennettSourceCheck
   ONE_OFF_AGREEMENTS = {
     'app/controllers/api/templates_clone_controller.rb' =>
       ['create_from_bennett_pdf if params.key?(:bennett_pdf)', 'BennettPdfTemplate.create!'],
-    'app/controllers/submit_form_controller.rb' => ['BennettSharedInbox.next_signer(@submitter)'],
+    'app/controllers/submit_form_controller.rb' =>
+      ['other = BennettSharedInbox.page_instead(@submitter)',
+       'return redirect_to submit_form_path(other.slug, lang:) if other'],
     'app/views/submit_form/_submission_form.html.erb' => ['BennettSharedInbox.turn(submitter)'],
-    'lib/submitters/find_remembered_signature.rb' => ['BennettSharedInbox.same_person?(']
+    'lib/submitters/find_remembered_signature.rb' => ['return unless BennettSharedInbox.same_person?('],
+    'lib/bennett_shared_inbox.rb' =>
+      ['def page_instead(', 'def turn(', 'def same_person?(', '!submission.source_api?', 'steps[other.uuid] == step'],
+    'lib/bennett_pdf_template.rb' => ['def create!(', 'Invalid = Class.new(StandardError)', 'BY_HAND.include?('],
+    'app/views/layouts/form.html.erb' => ['/packs/bennett-signing-v1.css', '/packs/bennett-signing-v1.js'],
+    'public/packs/bennett-signing-v1.js' => ['form.dataset.bennettTurn', 'turn(form, copy)'],
+    'public/packs/bennett-signing-v1.css' => ['.bennett-guide-turn']
   }.freeze
   LICENSES = %w[LICENSE LICENSE_ADDITIONAL_TERMS].freeze
   AUTHORIZE = 'Submitters::AuthorizedForForm'
@@ -94,7 +102,8 @@ module BennettSourceCheck
 
   def verify_tokens!(root, groups, label)
     groups.each do |path, needles|
-      text = read(root, path)
+      # A line that is only a comment does nothing, so it does not count.
+      text = read(root, path).lines.reject { |line| line.strip.start_with?('#', '//', '<%#') }.join
       needles.each { |needle| raise Failure, "#{path}: #{label} missing (#{needle})" unless text.include?(needle) }
     end
   end
@@ -103,7 +112,8 @@ module BennettSourceCheck
     target = File.join(root, path)
     raise Failure, "#{path} missing or linked" unless File.file?(target) && !File.symlink?(target)
 
-    File.read(target)
+    # The container may start without a language setting, and some files have Spanish text.
+    File.read(target, encoding: 'UTF-8')
   end
 
   def parse(root, path)

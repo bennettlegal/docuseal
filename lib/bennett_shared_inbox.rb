@@ -7,18 +7,20 @@
 module BennettSharedInbox
   module_function
 
-  # Whose page a finished signer's link opens. One link in one email is then
-  # enough for both people, even when the second one comes back to it later.
-  def next_signer(submitter)
+  # Whose page someone's link opens instead of their own. A finished signer's
+  # link opens the other person's, so one link in one email is enough for both,
+  # even when the second one comes back to it later.
+  def page_instead(submitter)
     submission = submitter.submission
 
-    return if !submitter.completed_at? || submission.completed_at?
+    return if submission.completed_at?
 
     others = same_step_and_inbox(submitter)
     declined = others.find(&:declined_at?)
 
-    # The agreement is closed for both of them. That page says so; "signed" would be wrong.
+    # The agreement is closed for both of them, signed already or not. That page says so.
     return declined if declined
+    return unless submitter.completed_at?
     return if submission.archived_at? || submission.expired? || submission.submitters.any?(&:declined_at?)
 
     others.find { |other| !other.completed_at? && Submitters.current_submitter_order?(other) }
@@ -26,6 +28,8 @@ module BennettSharedInbox
 
   # The two people's pages look alike, so the page says whose turn it is.
   def turn(submitter)
+    return if submitter.viewer?
+
     others = same_step_and_inbox(submitter).select { |other| other.name.present? }
 
     return if others.empty? || submitter.name.blank?
@@ -35,12 +39,15 @@ module BennettSharedInbox
     { name: submitter.name, signed: signed.map(&:name), next: waiting.map(&:name) }
   end
 
-  # Only people who were deliberately put in one step: a finished client's link
-  # never opens the page of the lawyer, or of anyone else who signs at another step.
+  # Only people JUD deliberately put in one step: a finished client's link never
+  # opens the page of the lawyer, or of anyone else who signs at another step.
+  # On a public link anyone can type any email address, so an address proves
+  # nothing there, and agreements that staff send by hand stay as DocuSeal has them.
   def same_step_and_inbox(submitter)
-    return [] if submitter.email.blank?
-
     submission = submitter.submission
+
+    return [] if submitter.email.blank? || !submission.source_api?
+
     steps = (submission.template_submitters || submission.template.submitters).to_h { |s| s.values_at('uuid', 'order') }
     step = steps[submitter.uuid]
 
