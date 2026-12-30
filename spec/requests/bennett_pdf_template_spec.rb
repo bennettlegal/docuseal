@@ -1,0 +1,112 @@
+# frozen_string_literal: true
+
+# Bennett Legal: JUD sends the finished pages of a one-off agreement with its clone call.
+describe 'Bennett one-off agreements' do
+  let(:account) { create(:account) }
+  let(:author) { create(:user, account:) }
+  let(:source) { create(:template, account:, author:, only_field_types: %w[text]) }
+  let(:headers) { { 'x-auth-token': author.access_token.token } }
+  let(:pdf) { Rails.root.join('spec/fixtures/sample-document.pdf').binread }
+  let(:area) { { document: 0, page: 0, x: 0.1, y: 0.8, w: 0.3, h: 0.05 } }
+  let(:bennett_pdf) do
+    {
+      documents: [{ name: 'Agreement', file: Base64.strict_encode64(pdf) }],
+      submitters: [{ name: 'First client', order: 0 }, { name: 'New client', order: 0 },
+                   { name: 'Attorney', order: 1 }],
+      fields: [
+        { name: 'Consent', role: 'First client', type: 'checkbox', title: 'I agree', areas: [] },
+        { name: 'Signature', role: 'First client', type: 'signature', title: 'Alex Sample: sign here', areas: [area] },
+        { name: 'Signature', role: 'New client', type: 'signature', areas: [area.merge(x: 0.5)] },
+        { name: 'Date', role: 'New client', type: 'date', readonly: true, default_value: '{{date}}',
+          preferences: { format: 'MM/DD/YYYY' }, areas: [area.merge(y: 0.9)] },
+        { name: 'Signature', role: 'Attorney', type: 'signature', areas: [area.merge(y: 0.7)] }
+      ]
+    }
+  end
+
+  def send_pages(change = {})
+    post "/api/templates/#{source.id}/clone",
+         headers:, as: :json,
+         params: { name: 'Agreement for Alex and Sam', external_id: 'co-client:1', folder_name: 'JUD agreements',
+                   bennett_pdf: bennett_pdf.merge(change) }
+  end
+
+  it 'makes a template from the pages, signers and fields in the call' do
+    send_pages
+
+    expect(response).to have_http_status(:ok)
+
+    body = response.parsed_body
+    template = Template.find(body['id'])
+    uuids = body['submitters'].to_h { |submitter| submitter.values_at('name', 'uuid') }
+
+    expect(body.slice('name', 'external_id', 'folder_name', 'shared_link', 'preferences'))
+      .to eq('name' => 'Agreement for Alex and Sam', 'external_id' => 'co-client:1', 'folder_name' => 'JUD agreements',
+             'shared_link' => false, 'preferences' => { 'submitters_order' => 'preserved' })
+    expect(body['submitters'].pluck('order')).to eq([0, 0, 1])
+    expect(template.author).to eq(author)
+    expect(template.documents.sole.download).to eq(pdf)
+    expect(body['documents'].sole['filename']).to eq('Agreement.pdf')
+    expect(body['fields'].pluck('submitter_uuid')).to eq(uuids.values_at('First client', 'First client', 'New client',
+                                                                         'New client', 'Attorney'))
+    expect(body['fields'].first).to include('type' => 'checkbox', 'title' => 'I agree', 'required' => true,
+                                            'areas' => [])
+    expect(body['fields'].fourth).to include('readonly' => true, 'default_value' => '{{date}}',
+                                             'preferences' => { 'format' => 'MM/DD/YYYY' })
+    expect(body['fields'].second['areas']).to eq([{ 'x' => 0.1, 'y' => 0.8, 'w' => 0.3, 'h' => 0.05, 'page' => 0,
+                                                    'attachment_uuid' => body['schema'].sole['attachment_uuid'] }])
+    expect(source.reload.documents.count).to eq(1)
+  end
+
+  it 'can be sent to two people who share an email address, then the lawyer' do
+    send_pages
+
+    submitters = [['First client', 'home@example.com'], ['New client', 'home@example.com'],
+                  ['Attorney', 'lawyer@example.com']].map do |role, email|
+      { role:, email:, name: role, send_email: false }
+    end
+
+    post '/api/submissions', headers:, as: :json, params: { template_id: response.parsed_body['id'], submitters: }
+
+    expect(response).to have_http_status(:ok)
+
+    first, second, lawyer = Submission.last.submitters.order(:id)
+
+    expect([first, second].map { |submitter| Submitters.current_submitter_order?(submitter) }).to eq([true, true])
+    expect(Submitters.current_submitter_order?(lawyer)).to be(false)
+  end
+
+  it 'refuses anything it cannot place, and leaves no template behind' do
+    source
+
+    [
+      { documents: [{ name: 'Agreement', file: Base64.strict_encode64('<html></html>') }] },
+      { documents: [{ name: 'Agreement', file: 'not base64' }] },
+      { documents: [{ name: 'Agreement', file: Base64.strict_encode64('%PDF-1.7 broken') }] },
+      { documents: [] },
+      { submitters: [{ name: 'First client' }] },
+      { submitters: [{ name: 'Same', order: 0 }, { name: 'Same', order: 1 }] },
+      { fields: [{ name: 'Signature', role: 'Someone else', type: 'signature', areas: [area] }] },
+      { fields: [{ name: 'Signature', role: 'Attorney', type: 'payment', areas: [area] }] },
+      { fields: [{ name: 'Signature', role: 'Attorney', type: 'signature', areas: [area.merge(page: 99)] }] },
+      { fields: [{ name: 'Signature', role: 'Attorney', type: 'signature', areas: [area.merge(document: 1)] }] },
+      { fields: [{ name: 'Signature', role: 'Attorney', type: 'signature', areas: [area.merge(document: -1)] }] },
+      { fields: [{ name: 'Signature', role: 'Attorney', type: 'signature', areas: [area.merge(x: 0.9)] }] },
+      { fields: [{ name: 'Signature', role: 'Attorney', type: 'signature', areas: [area.merge(y: 'low')] }] }
+    ].each do |change|
+      expect { send_pages(change) }.not_to change(Template, :count)
+      expect(response).to have_http_status(:unprocessable_content), change.to_s
+    end
+  end
+
+  it "does not accept another account's template or a missing key" do
+    source
+
+    post "/api/templates/#{source.id}/clone", params: { bennett_pdf: }, as: :json
+    expect(response).to have_http_status(:unauthorized)
+
+    post "/api/templates/#{source.id}/clone", params: { bennett_pdf: }, as: :json,
+                                              headers: { 'x-auth-token': create(:user).access_token.token }
+    expect(response).to have_http_status(:forbidden)
+  end
+end

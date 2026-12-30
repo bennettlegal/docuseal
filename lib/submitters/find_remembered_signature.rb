@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+# Modified by Bennett Legal on 2026-12-30: never offer one person's signature to another who shares their inbox.
+
 module Submitters
   module FindRememberedSignature
     SIGNED_UUID_PURPOSE = 'signature'
@@ -56,7 +58,7 @@ module Submitters
 
       return unless signature_attachment
 
-      return if signature_attachment.record.email != submitter.email
+      return unless BennettSharedInbox.same_person?(signature_attachment.record, submitter)
 
       signature_attachment
     end

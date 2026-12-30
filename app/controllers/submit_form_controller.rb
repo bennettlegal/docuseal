@@ -2,6 +2,7 @@
 
 # Modified by Bennett Legal on 2026-11-01: enforce upstream recipient-order authorization before mutations.
 # Modified by Bennett Legal on 2026-11-13: serialize signing with API expiry.
+# Modified by Bennett Legal on 2026-12-30: a finished link opens the next signer who shares its inbox.
 
 class SubmitFormController < ApplicationController
   include BennettSubmissionLock
@@ -27,6 +28,10 @@ class SubmitFormController < ApplicationController
     return render :email_2fa unless Submitters::AuthorizedForForm.pass_email_2fa?(@submitter, request)
 
     if @submitter.completed_at? || submission.completed_at?
+      next_signer = BennettSharedInbox.next_signer(@submitter)
+
+      return redirect_to submit_form_path(next_signer.slug, lang:) if next_signer
+
       return redirect_to submit_form_completed_path(@submitter.slug, lang:)
     end
 

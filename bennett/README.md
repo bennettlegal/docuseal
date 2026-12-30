@@ -129,3 +129,26 @@ Completion/decline administration links and the `{submission.link}` variable use
 ## Shared printed client names
 
 JUD can supply both client names as one locked FullName value, with the existing one client recipient and signature. For a validated JUD submission, the native renderer reduces the readonly client FullName text size only when needed to fit its existing rectangle. Ordinary names retain their original size; other fields and ordinary uploads keep their previous rendering. Text that cannot fit at the four-point floor fails instead of being cut off. Stored completed PDFs are preserved. The document-reference smoke fixture verifies complete long EN/ES names in both unsigned previews and result generation.
+
+## One-off agreements from JUD
+
+Some agreements are written for one case, such as the page that adds a second client and attaches the first client's signed agreement. JUD prepares the finished PDF and adds it to its normal clone call:
+
+```
+POST /api/templates/:id/clone
+{ "name": "...", "external_id": "...", "folder_name": "...",
+  "bennett_pdf": {
+    "documents":  [{ "name": "Agreement", "file": "<base64 PDF>" }],
+    "submitters": [{ "name": "First client", "order": 0 }, { "name": "New client", "order": 0 }, { "name": "Attorney", "order": 1 }],
+    "fields":     [{ "name": "Signature", "role": "First client", "type": "signature", "title": "...",
+                     "areas": [{ "document": 0, "page": 0, "x": 0.1, "y": 0.8, "w": 0.3, "h": 0.05 }] }] } }
+```
+
+- Without `bennett_pdf` the call is DocuSeal's own clone. With it, `:id` only proves access to the account; nothing of that template is copied.
+- The answer is the new template in DocuSeal's usual form. Nothing is sent. JUD reads the template back and creates the submission in its own call. An image from before 2026-12-30 ignores `bennett_pdf` and returns a plain clone, so JUD must check what came back.
+- Field positions are fractions of the page, measured from the top left. Types: signature, initials, date, checkbox, text. At most 5 documents, 5 submitters and 100 fields; anything that cannot be read or placed is refused with 422 and leaves no template.
+- Code: `lib/bennett_pdf_template.rb`. Tests: `spec/requests/bennett_pdf_template_spec.rb`, and `bennett/ci/one-off-agreement.mjs` in the smoke test.
+
+### Two people, one inbox
+
+A couple can sign from one email address. Both are in the same step; each has their own page, signature and audit entry. When one of them has finished, their link opens the other person's page while that person still has to sign (`lib/bennett_shared_inbox.rb`). DocuSeal remembers a signature per email address, so the second person would have been offered the first person's; it is now offered only to the same name at the same address.
