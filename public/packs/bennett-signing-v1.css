@@ -369,6 +369,15 @@ body.bennett-signer {
   line-height: 1.5;
 }
 
+.bennett-signer .bennett-guide-turn .bennett-guide-details__title {
+  overflow-wrap: anywhere;
+}
+
+.bennett-signer .bennett-guide-turn .bennett-guide-details__note {
+  color: var(--bl-ink);
+  font-size: 18px;
+}
+
 .bennett-signer .bennett-guide-nav {
   position: sticky;
   top: 0;

@@ -73,14 +73,42 @@ describe 'Bennett shared inbox signing' do
     expect(response).to redirect_to("/s/#{people.first.slug}/completed")
   end
 
-  it 'stops when someone declined, or the agreement closed, or there is no email address' do
+  it 'says that the agreement was declined, not that it was signed' do
+    finish(people.first)
+    people.second.update!(declined_at: Time.current)
+
+    get "/s/#{people.first.slug}"
+    expect(response).to redirect_to("/s/#{people.second.slug}")
+
+    follow_redirect!
+    expect(response.body).to include('declined')
+    expect(response.body).not_to include('<submission-form')
+  end
+
+  it 'says whose turn it is on both pages, and nothing on anyone else\'s' do
+    turn = lambda do |person|
+      get "/s/#{person.slug}"
+      JSON.parse(Nokogiri::HTML5(response.body).at('submission-form')['data-bennett-turn'])
+    end
+
+    expect(turn.call(people.first)).to eq('name' => 'Alex Sample', 'signed' => [], 'next' => ['Sam Sample'])
+
+    finish(people.first)
+    expect(turn.call(people.second)).to eq('name' => 'Sam Sample', 'signed' => ['Alex Sample'], 'next' => [])
+
+    finish(people.second)
+    people.third.update!(email: 'home@example.com')
+    expect(turn.call(people.third)).to be_nil
+  end
+
+  it 'stops when the lawyer declined, or the agreement closed, or there is no email address' do
     finish(people.first)
     next_signer = -> { BennettSharedInbox.next_signer(Submitter.find(people.first.id)) }
 
     expect(next_signer.call).to eq(people.second)
 
-    [[people.second, { declined_at: Time.current }], [people.third, { declined_at: Time.current }],
-     [submission, { expire_at: 1.minute.ago }], [submission, { archived_at: Time.current }]].each do |record, change|
+    [[people.third, { declined_at: Time.current }], [submission, { expire_at: 1.minute.ago }],
+     [submission, { archived_at: Time.current }]].each do |record, change|
       record.update!(change)
       expect(next_signer.call).to be_nil, change.to_s
       record.update!(change.transform_values { nil })

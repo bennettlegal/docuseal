@@ -16,7 +16,8 @@ describe 'Bennett one-off agreements' do
       fields: [
         { name: 'Consent', role: 'First client', type: 'checkbox', title: 'I agree', areas: [] },
         { name: 'Signature', role: 'First client', type: 'signature', title: 'Alex Sample: sign here', areas: [area] },
-        { name: 'Signature', role: 'New client', type: 'signature', areas: [area.merge(x: 0.5)] },
+        { name: 'Signature', role: 'New client', type: 'signature', preferences: { with_signature_id: false },
+          areas: [area.merge(x: 0.5)] },
         { name: 'Date', role: 'New client', type: 'date', readonly: true, default_value: '{{date}}',
           preferences: { format: 'MM/DD/YYYY', font_size: 9, valign: 'center' }, areas: [area.merge(y: 0.9)] },
         { name: 'Signature', role: 'Attorney', type: 'signature', areas: [area.merge(y: 0.7)] }
@@ -51,6 +52,7 @@ describe 'Bennett one-off agreements' do
                                                                          'New client', 'Attorney'))
     expect(body['fields'].first).to include('type' => 'checkbox', 'title' => 'I agree', 'required' => true,
                                             'areas' => [])
+    expect(body['fields'].third['preferences']).to eq('with_signature_id' => false)
     expect(body['fields'].fourth).to include('readonly' => true, 'default_value' => '{{date}}',
                                              'preferences' => { 'format' => 'MM/DD/YYYY', 'font_size' => 9,
                                                                 'valign' => 'center' })

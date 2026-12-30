@@ -32,7 +32,7 @@ module BennettPdfTemplate
   FIELD_OPTIONS = { 'title' => TEXT, 'description' => TEXT, 'default_value' => TEXT, 'required' => YES_NO,
                     'readonly' => YES_NO, 'preferences' => OBJECT }.freeze
   PREFERENCES = { 'format' => TEXT, 'font_size' => ->(value) { value.is_a?(Integer) && value.between?(6, 24) },
-                  'valign' => %w[top center bottom].method(:include?) }.freeze
+                  'valign' => %w[top center bottom].method(:include?), 'with_signature_id' => YES_NO }.freeze
   AREA = { 'document' => WHOLE, 'page' => WHOLE, 'x' => FRACTION, 'y' => FRACTION, 'w' => FRACTION,
            'h' => FRACTION }.freeze
 

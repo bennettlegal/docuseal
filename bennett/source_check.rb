@@ -54,6 +54,7 @@ module BennettSourceCheck
     'app/controllers/api/templates_clone_controller.rb' =>
       ['create_from_bennett_pdf if params.key?(:bennett_pdf)', 'BennettPdfTemplate.create!'],
     'app/controllers/submit_form_controller.rb' => ['BennettSharedInbox.next_signer(@submitter)'],
+    'app/views/submit_form/_submission_form.html.erb' => ['BennettSharedInbox.turn(submitter)'],
     'lib/submitters/find_remembered_signature.rb' => ['BennettSharedInbox.same_person?(']
   }.freeze
   LICENSES = %w[LICENSE LICENSE_ADDITIONAL_TERMS].freeze
