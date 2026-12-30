@@ -18,7 +18,7 @@ describe 'Bennett one-off agreements' do
         { name: 'Signature', role: 'First client', type: 'signature', title: 'Alex Sample: sign here', areas: [area] },
         { name: 'Signature', role: 'New client', type: 'signature', areas: [area.merge(x: 0.5)] },
         { name: 'Date', role: 'New client', type: 'date', readonly: true, default_value: '{{date}}',
-          preferences: { format: 'MM/DD/YYYY' }, areas: [area.merge(y: 0.9)] },
+          preferences: { format: 'MM/DD/YYYY', font_size: 9, valign: 'center' }, areas: [area.merge(y: 0.9)] },
         { name: 'Signature', role: 'Attorney', type: 'signature', areas: [area.merge(y: 0.7)] }
       ]
     }
@@ -52,7 +52,8 @@ describe 'Bennett one-off agreements' do
     expect(body['fields'].first).to include('type' => 'checkbox', 'title' => 'I agree', 'required' => true,
                                             'areas' => [])
     expect(body['fields'].fourth).to include('readonly' => true, 'default_value' => '{{date}}',
-                                             'preferences' => { 'format' => 'MM/DD/YYYY' })
+                                             'preferences' => { 'format' => 'MM/DD/YYYY', 'font_size' => 9,
+                                                                'valign' => 'center' })
     expect(body['fields'].second['areas']).to eq([{ 'x' => 0.1, 'y' => 0.8, 'w' => 0.3, 'h' => 0.05, 'page' => 0,
                                                     'attachment_uuid' => body['schema'].sole['attachment_uuid'] }])
     expect(source.reload.documents.count).to eq(1)
@@ -149,7 +150,8 @@ describe 'Bennett one-off agreements' do
     wrong += [
       { role: 'Someone else' }, { type: 'payment' }, { type: nil }, { name: '' }, { surprise: true },
       { readonly: 'true' }, { required: 'false' }, { required: nil }, { default_value: { a: 1 } }, { title: 7 },
-      { preferences: 'MM/DD/YYYY' }, { preferences: { formula: '1' } }
+      { preferences: 'MM/DD/YYYY' }, { preferences: { formula: '1' } },
+      { preferences: { font_size: '9' } }, { preferences: { font_size: 900 } }, { preferences: { valign: 'left' } }
     ].map { |change| with_field(change) }
 
     expect_each_refused(:fields, wrong)

@@ -146,7 +146,7 @@ POST /api/templates/:id/clone
 
 - Without `bennett_pdf` the call is DocuSeal's own clone. With it, `:id` only proves access to the account; nothing of that template is copied.
 - The answer is the new template in DocuSeal's usual form. Nothing is sent. JUD reads the template back and creates the submission in its own call. An image from before 2026-12-30 ignores `bennett_pdf` and returns a plain clone, so JUD must check what came back.
-- Field positions are fractions of the page, measured from the top left. Types: signature, initials, date, checkbox, text. A field can also have `title`, `description`, `required` (default true), `readonly`, `default_value` and `preferences.format`. At most 5 documents, 5 submitters and 100 fields.
+- Field positions are fractions of the page, measured from the top left. Types: signature, initials, date, checkbox, text. A field can also have `title`, `description`, `required` (default true), `readonly`, `default_value` and `preferences` (`format`, `font_size` 6–24, `valign`). At most 5 documents, 5 submitters and 100 fields.
 - People sign the result, so nothing is guessed: an unknown key, a value of the wrong type (`"true"` for `true`), a field that is not on a page (only a checkbox can have no place), a submitter without a required signature, or an encrypted PDF is refused with 422 before anything is saved.
 - Code: `lib/bennett_pdf_template.rb`. Tests: `spec/requests/bennett_pdf_template_spec.rb`, and `bennett/ci/one-off-agreement.mjs` in the smoke test.
 
