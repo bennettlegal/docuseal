@@ -109,7 +109,7 @@ Unsigned JUD downloads use a cached, prefilled preview so the client receives th
 
 ## PDF signing certificate compatibility
 
-New certificates use 159-bit positive serial numbers so their DER INTEGER encoding stays within [RFC 5280 section 4.1.2.2 and appendix B](https://www.rfc-editor.org/rfc/rfc5280#section-4.1.2.2)'s 20-octet limit. The previous 160-bit generator produced a required leading zero octet, exceeding that limit. A controlled pair of otherwise equivalent PDFs reproduced acceptance of the smaller serial and rejection of the oversized serial in Poppler/NSS, while OpenSSL verified both cryptographic signatures.
+New certificates use positive serial numbers of at most 128 bits, as upstream has since 3.4.5 (this fork used 159 bits before), so their DER INTEGER encoding stays within [RFC 5280 section 4.1.2.2 and appendix B](https://www.rfc-editor.org/rfc/rfc5280#section-4.1.2.2)'s 20-octet limit. The previous 160-bit generator produced a required leading zero octet, exceeding that limit. A controlled pair of otherwise equivalent PDFs reproduced acceptance of the smaller serial and rejection of the oversized serial in Poppler/NSS, while OpenSSL verified both cryptographic signatures.
 
 Every private-link flow now verifies the actual final seal with OpenSSL against the exact disposable account root, checks all certificate serials and full-file coverage, and independently verifies it with Poppler/NSS. The smoke runner needs `pdfsig` and `certutil` (`poppler-utils` and `libnss3-tools` on Ubuntu).
 
