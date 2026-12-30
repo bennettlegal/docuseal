@@ -130,6 +130,30 @@ describe 'Bennett one-off agreements' do
     expect_each_refused(:documents, wrong)
   end
 
+  it 'refuses pages that cannot be shown to the person who signs' do
+    pages = lambda do |*sizes|
+      doc = HexaPDF::Document.new
+      sizes.each { |width, height| doc.pages.add([0, 0, width, height]) }
+      StringIO.new.tap { |io| doc.write(io, validate: false, optimize: false) }.string
+    end
+
+    letter = [612, 792]
+    first, *, last = (whole = pages.call(*[letter] * 20)).scan(%r{<</Type/Page/.*$})
+    damaged = [whole.sub(first, '1'), whole.reverse.sub(last.reverse, '1').reverse]
+
+    expect(damaged.map(&:size).uniq).to eq([whole.size - first.size + 1])
+
+    expect_each_refused(:documents, [
+                          [document(pages.call([600, 3100]))], [document(pages.call([3100, 600]))],
+                          [document(pages.call(*[letter] * 201))], [document(pdf), document(pages.call)],
+                          *damaged.map { |file| [document(file)] }
+                        ])
+
+    # A phone photo saved as a PDF, and a long scan, are fine.
+    send_pages(documents: [document(pages.call([612, 1008], [2550, 3300], [600, 2900]))])
+    expect(response).to have_http_status(:ok)
+  end
+
   it 'refuses signers who are not clearly different people in a clear order' do
     everyone = bennett_pdf[:submitters]
     wrong = [
@@ -157,6 +181,14 @@ describe 'Bennett one-off agreements' do
     ].map { |change| with_field(change) }
 
     expect_each_refused(:fields, wrong)
+  end
+
+  # DocuSeal takes a value that is already there as signed, initialed or agreed to.
+  it 'refuses a signature, initials or consent that is filled in or locked beforehand' do
+    [%w[signature hello], %w[initials AS], %w[checkbox true]].each do |type, value|
+      expect_refused(bennett_pdf: bennett_pdf.merge(fields: with_field(type:, default_value: value)))
+      expect_refused(bennett_pdf: bennett_pdf.merge(fields: with_field(type:, readonly: true)))
+    end
   end
 
   it 'refuses fields that are not on a page' do

@@ -43,6 +43,12 @@ class SourceCheckTest < Minitest::Test
     end
   end
 
+  def test_a_commented_out_change_counts_as_missing
+    file = 'app/controllers/api/templates_clone_controller.rb'
+    BennettTest.edit(@root, file) { |text| text.sub('return create_from_bennett', '# return create_from_bennett') }
+    refused(/one-off agreement change missing/)
+  end
+
   def test_each_mutation_without_recipient_order_is_refused
     BennettSourceCheck::ORDERED.each_key do |file|
       original = File.read(File.join(@root, file))
