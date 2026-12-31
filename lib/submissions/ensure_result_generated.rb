@@ -8,6 +8,7 @@ module Submissions
 
     WaitForCompleteTimeout = Class.new(StandardError)
     NotCompletedYet = Class.new(StandardError)
+    GenerationFailed = Class.new(StandardError)
 
     module_function
 
@@ -18,6 +19,7 @@ module Submissions
 
       total_wait_time ||= 0
       key = ['result_attachments', submitter.id].join(':')
+      lock_acquired = false
 
       return submitter.documents.reload if ApplicationRecord.uncached { LockEvent.exists?(key:, event_name: :complete) }
 
@@ -27,6 +29,7 @@ module Submissions
         wait_for_complete_or_fail(submitter)
       else
         LockEvent.create!(key:, event_name: events.present? ? :retry : :start)
+        lock_acquired = true
 
         documents = GenerateResultAttachments.call(submitter)
 
@@ -45,7 +48,7 @@ module Submissions
       Rollbar.error(e) if defined?(Rollbar)
       Rails.logger.error(e)
 
-      LockEvent.create!(key:, event_name: :fail)
+      LockEvent.create!(key:, event_name: :fail) if lock_acquired || e.is_a?(WaitForCompleteTimeout)
 
       raise
     end
@@ -62,7 +65,12 @@ module Submissions
             LockEvent.where(key: ['result_attachments', submitter.id].join(':')).order(:id).last
           end
 
-        break submitter.documents.reload if last_event.event_name.in?(%w[complete fail])
+        case last_event&.event_name
+        when 'complete'
+          break submitter.documents.reload
+        when 'fail'
+          raise GenerationFailed, "Result attachment generation failed for submitter #{submitter.id}"
+        end
 
         raise WaitForCompleteTimeout if total_wait_time > CHECK_COMPLETE_TIMEOUT
       end
