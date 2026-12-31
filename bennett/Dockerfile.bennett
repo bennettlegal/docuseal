@@ -24,6 +24,17 @@ RUN ruby -rfileutils -e 'lib, arch = RbConfig::CONFIG.values_at("rubylibdir", "a
       abort("json #{spec.version} at #{spec.gem_dir}") unless spec.version >= Gem::Version.new("2.19.2") && \
         spec.gem_dir.start_with?("/usr/local/bundle/") && JSON.generate(ok: true) == %({"ok":true})'
 
+# Ruby 4.0 ships the bundled debug (rdbg) gem (CVE-2026-162279 / CVE-2026-162280
+# in 1.11.1). The production image sets BUNDLE_WITHOUT="development:test" and
+# never loads debug, so remove the bundled debugger instead of shipping it.
+RUN gem uninstall --install-dir "$(ruby -e 'print Gem.default_dir')" \
+      --bindir "$(ruby -e 'print RbConfig::CONFIG["bindir"]')" \
+      --all --executables --ignore-dependencies --force debug && \
+    rm -f /usr/local/bin/rdbg "$(ruby -e 'print Gem.default_dir')"/bin/rdbg && \
+    ruby -e 'specs = Dir[File.join(Gem.default_dir, "**", "debug-*.gemspec"), "/usr/local/bundle/**/debug-*.gemspec"]; \
+      abort("debug still present: #{specs}") unless specs.empty?; \
+      abort("rdbg still present") if File.exist?("/usr/local/bin/rdbg")'
+
 # Public AWS RDS trust anchors (ca-provenance.json), not a private key.
 COPY --chmod=0644 rds-global-bundle.pem /etc/docuseal/rds-global-bundle.pem
 RUN echo '90a6f1a7978a1b1b096dca6c57511ca48d3b8cf052f8e704baf358f34ea2f21b  /etc/docuseal/rds-global-bundle.pem' | sha256sum -c -
