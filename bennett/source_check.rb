@@ -63,7 +63,14 @@ module BennettSourceCheck
     'lib/bennett_pdf_template.rb' => ['def create!(', 'Invalid = Class.new(StandardError)', 'BY_HAND.include?('],
     'app/views/layouts/form.html.erb' => ['/packs/bennett-signing-v1.css', '/packs/bennett-signing-v1.js'],
     'public/packs/bennett-signing-v1.js' => ['form.dataset.bennettTurn', 'turn(form, copy)'],
-    'public/packs/bennett-signing-v1.css' => ['.bennett-guide-turn']
+    'public/packs/bennett-signing-v1.css' => ['.bennett-guide-turn'],
+    'lib/submissions/ensure_result_generated.rb' =>
+      ['GenerationFailed = Class.new(StandardError)', "when 'fail'", 'raise GenerationFailed'],
+    'lib/submissions/generate_result_attachments.rb' =>
+      ['MissingPredecessorAttachments = Class.new(StandardError)',
+       'ensure_predecessor_attachments!(',
+       'candidate.completed_at == submitter.completed_at && candidate.id < submitter.id',
+       '.max_by { |e| [e.completed_at, e.id] }']
   }.freeze
   LICENSES = %w[LICENSE LICENSE_ADDITIONAL_TERMS].freeze
   AUTHORIZE = 'Submitters::AuthorizedForForm'
