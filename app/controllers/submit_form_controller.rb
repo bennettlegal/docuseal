@@ -3,6 +3,7 @@
 # Modified by Bennett Legal on 2026-11-01: enforce upstream recipient-order authorization before mutations.
 # Modified by Bennett Legal on 2026-11-13: serialize signing with API expiry.
 # Modified by Bennett Legal on 2026-12-30: a link opens the page of the next signer who shares its inbox.
+# Modified by Bennett Legal on 2026-12-30: show a co-client decline on every link.
 
 class SubmitFormController < ApplicationController
   include BennettSubmissionLock
@@ -141,6 +142,9 @@ class SubmitFormController < ApplicationController
     return render :archived if @submitter.submission.template&.archived_at? ||
                                @submitter.submission.archived_at? ||
                                @submitter.account.archived_at?
+    @agreement_declined_at = BennettCoClient.declined_at(@submitter.submission)
+
+    return render :declined if @agreement_declined_at
     return render :expired if @submitter.submission.expired?
 
     render :declined if @submitter.declined_at?

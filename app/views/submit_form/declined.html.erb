@@ -1,3 +1,4 @@
+<%# Modified by Bennett Legal on 2026-12-30: show the date the agreement was declined. %>
 <div class="max-w-md mx-auto px-2 mt-12 mb-4">
   <div class="space-y-6 mx-auto">
     <div class="space-y-6">
@@ -11,7 +12,7 @@
           </div>
           <div dir="auto">
             <p class="text-lg font-bold mb-1"><%= NormalizeSubmitFormTitle.call(@submitter, current_user, current_user && current_ability) %></p>
-            <p class="text-sm"><%= t('form_has_been_declined_on_html', time: l(@submitter.declined_at.in_time_zone(@submitter.account.timezone).to_date, format: :long)) %></p>
+            <p class="text-sm"><%= t('form_has_been_declined_on_html', time: l((@agreement_declined_at || @submitter.declined_at).in_time_zone(@submitter.account.timezone).to_date, format: :long)) %></p>
           </div>
         </div>
       </div>

@@ -3,6 +3,7 @@
 # Modified by Bennett Legal on 2026-11-01: enforce upstream recipient-order authorization before mutations.
 # Modified by Bennett Legal on 2026-11-13: serialize decline with API expiry.
 # Modified by Bennett Legal on 2026-11-13: defer decline mail and webhooks until commit.
+# Modified by Bennett Legal on 2026-12-30: close JUD co-client links in the decline transaction.
 
 class SubmitFormDeclineController < ApplicationController
   include BennettSubmissionLock
@@ -29,6 +30,7 @@ class SubmitFormDeclineController < ApplicationController
     ApplicationRecord.transaction do
       @submitter.update!(declined_at: Time.current, values: @submitter.preferences['default_values'] || {})
 
+      BennettCoClient.close_on_decline!(@submitter.submission, @submitter)
       SubmissionEvents.create_with_tracking_data(@submitter, 'decline_form', request, { reason: params[:reason] })
     end
 
