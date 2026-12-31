@@ -79,6 +79,8 @@ module Submissions
       '✅' => :V
     }.freeze
 
+    MissingPredecessorAttachments = Class.new(StandardError)
+
     module_function
 
     # rubocop:disable Metrics
@@ -836,8 +838,11 @@ module Submissions
 
       ActiveRecord::Associations::Preloader.new(records: documents, associations: [:blob]).call
 
-      attachment_uuids = Submissions.filtered_conditions_schema(submission).pluck('attachment_uuid')
+      schema_items = Submissions.filtered_conditions_schema(submission)
+      attachment_uuids = schema_items.pluck('attachment_uuid')
       attachments_index = documents.index_by { |a| a.metadata['original_uuid'] || a.uuid }
+
+      ensure_predecessor_attachments!(submission, latest_submitter, schema_items, attachments_index)
 
       attachment_uuids.each_with_object({}) do |uuid, acc|
         attachment = attachments_index[uuid]
@@ -954,11 +959,53 @@ module Submissions
       font_wrapper.custom_glyph(replace_with, character)
     end
 
+    def ensure_predecessor_attachments!(submission, latest_submitter, schema_items, attachments_index)
+      return unless latest_submitter
+
+      schema_doc_uuids = submission.schema_documents.map(&:uuid)
+      expected_uuids = expected_predecessor_attachment_uuids(submission, latest_submitter, schema_items) &
+                       schema_doc_uuids
+      missing_uuids = expected_uuids.reject { |uuid| attachments_index.key?(uuid) }
+      return if missing_uuids.empty?
+
+      raise MissingPredecessorAttachments,
+            "Missing predecessor attachments for submitter #{latest_submitter.id}: #{missing_uuids.join(', ')}"
+    end
+
+    def expected_predecessor_attachment_uuids(submission, latest_submitter, schema_items)
+      predecessor_values = nil
+
+      schema_items.filter_map do |item|
+        if item['conditions'].present?
+          predecessor_values ||= predecessor_submitter_values(submission, latest_submitter)
+
+          next unless Submissions.check_item_conditions(item, predecessor_values, submission.fields_uuid_index)
+        end
+
+        item['attachment_uuid']
+      end
+    end
+
+    def predecessor_submitter_values(submission, latest_submitter)
+      submission.submitters
+                .select(&:completed_at?)
+                .select { |e| e.id == latest_submitter.id || predecessor_submitter?(e, latest_submitter) }
+                .sort_by { |e| [e.completed_at, e.id] }
+                .reduce({}) { |acc, sub| acc.merge(sub.values || {}) }
+    end
+
     def find_last_submitter(submission, submitter: nil)
       submission.submitters
                 .select(&:completed_at?)
-                .select { |e| submitter.nil? || (e.id != submitter.id && e.completed_at <= submitter.completed_at) }
-                .max_by(&:completed_at)
+                .select { |e| submitter.nil? || predecessor_submitter?(e, submitter) }
+                .max_by { |e| [e.completed_at, e.id] }
+    end
+
+    def predecessor_submitter?(candidate, submitter)
+      return false if candidate.id == submitter.id
+
+      candidate.completed_at < submitter.completed_at ||
+        (candidate.completed_at == submitter.completed_at && candidate.id < submitter.id)
     end
 
     def build_pdf_from_image(attachment)
