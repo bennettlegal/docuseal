@@ -31,6 +31,11 @@ RSpec.describe Submissions::GenerateResultAttachments do
   end
 
   context 'when multiple signers complete a submission' do
+    before do
+      create(:encrypted_config, key: EncryptedConfig::ESIGN_CERTS_KEY,
+                                value: GenerateCertificate.call.transform_values(&:to_pem))
+    end
+
     def build_two_signer_submission(first_completed_at:, second_completed_at:)
       author = create(:user)
       template = create(:template, author:, account: author.account, submitter_count: 2,
