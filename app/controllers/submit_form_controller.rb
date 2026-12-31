@@ -142,6 +142,7 @@ class SubmitFormController < ApplicationController
     return render :archived if @submitter.submission.template&.archived_at? ||
                                @submitter.submission.archived_at? ||
                                @submitter.account.archived_at?
+
     @agreement_declined_at = BennettCoClient.declined_at(@submitter.submission)
 
     return render :declined if @agreement_declined_at

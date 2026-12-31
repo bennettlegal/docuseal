@@ -21,6 +21,8 @@ module BennettCoClient
   def agreement?(submission)
     return false unless submission.source_api? && submission.variables.is_a?(Hash)
 
-    !submission.variables['bennett_co_client_request'].to_s.strip.empty?
+    request = submission.variables['bennett_co_client_request']
+
+    request.is_a?(String) && !request.strip.empty?
   end
 end

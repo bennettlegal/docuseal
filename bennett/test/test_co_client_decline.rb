@@ -34,7 +34,8 @@ class CoClientDeclineTest < Minitest::Test
   def test_an_ordinary_retainer_or_non_api_agreement_keeps_its_own_expiry
     person = @signers.first
     person.declined_at = @time
-    [[false, @tag], [true, nil], [true, {}], [true, { 'bennett_co_client_request' => '' }]].each do |api, variables|
+    invalid = ['', '  ', false, 0, []].map { |tag| [true, { 'bennett_co_client_request' => tag }] }
+    [[false, @tag], [true, nil], [true, {}], *invalid].each do |api, variables|
       other = Submission.new(api, variables, @signers, @time + 3600)
       BennettCoClient.close_on_decline!(other, person)
       assert_equal @time + 3600, other.expire_at
