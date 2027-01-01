@@ -14,9 +14,13 @@
       name: 'Your name', fee: 'Retainer amount', date: 'Date of signing',
       goSign: 'Go to where you sign', page: 'Page', of: 'of',
       allDone: 'You have filled in everything. Press Complete to finish.',
-      and: ' and ', turnTitle: '{name}, it is your turn to sign',
-      turnSigned: '{others} already signed. This page is only for {name}.',
-      turnNext: 'This page is only for {name}. {others} will sign next, on a separate page.'
+      and: ' and ',
+      turnStepFirst: 'Step {step} of {total}',
+      turnStepHandoff: 'Step {step} of {total} · {others} already signed',
+      turnTitleFirst: '{name}, you sign first',
+      turnTitleHandoff: 'Now hand this screen to {name}',
+      turnSigned: '{others} is done and saved. This new page is only for {name} to sign and initial.',
+      turnNext: 'This page is only for {name}. After you finish, {others} will sign next on this screen.'
     },
     es: {
       detailsTitle: 'Revise sus datos',
@@ -24,9 +28,13 @@
       name: 'Su nombre', fee: 'Monto del anticipo', date: 'Fecha de firma',
       goSign: 'Ir a donde firmar', page: 'Página', of: 'de',
       allDone: 'Ya completó todo. Presione Completar para terminar.',
-      and: ' y ', turnTitle: '{name}, es su turno de firmar',
-      turnSigned: 'Ya tenemos la firma de {others}. Esta página es solo para {name}.',
-      turnNext: 'Esta página es solo para {name}. Después firma {others}, en otra página.'
+      and: ' y ',
+      turnStepFirst: 'Paso {step} de {total}',
+      turnStepHandoff: 'Paso {step} de {total} · {others} ya firmó',
+      turnTitleFirst: '{name}, usted firma primero',
+      turnTitleHandoff: 'Ahora pase esta pantalla a {name}',
+      turnSigned: 'La firma de {others} ya quedó guardada. Esta nueva página es solo para que {name} firme y ponga sus iniciales.',
+      turnNext: 'Esta página es solo para {name}. Cuando termine, {others} firmará después en esta misma pantalla.'
     }
   }
   var LABELS = { FullName: 'name', attorney_fee: 'fee', DateSigned: 'date' }
@@ -67,17 +75,29 @@
   function turn (form, copy) {
     var who = parse(form.dataset.bennettTurn, null)
     if (!who) return null
+    var signed = who.signed || []
+    var next = who.next || []
+    var handoff = signed.length > 0
+    var step = signed.length + 1
+    var total = 1 + signed.length + next.length
     // One pass, so a name that looks like a placeholder stays a name.
     function fill (text, others) {
-      return text.replace(/\{(name|others)\}/g, function (_, key) { return key === 'name' ? who.name : others.join(copy.and) })
+      return text.replace(/\{(name|others|step|total)\}/g, function (_, key) {
+        if (key === 'name') return who.name
+        if (key === 'others') return others.join(copy.and)
+        return key === 'step' ? String(step) : String(total)
+      })
     }
-    var card = el('section', 'bennett-guide-details bennett-guide-turn')
+    var card = el('section', 'bennett-guide-details bennett-guide-turn' + (handoff ? ' bennett-guide-turn--handoff' : ''))
     card.setAttribute('aria-labelledby', 'bennett-guide-turn-title')
-    var title = el('h2', 'bennett-guide-details__title', fill(copy.turnTitle, []))
+    card.appendChild(el('p', 'bennett-guide-turn__step',
+      handoff ? fill(copy.turnStepHandoff, signed) : fill(copy.turnStepFirst, next)))
+    var title = el('h2', 'bennett-guide-details__title',
+      fill(handoff ? copy.turnTitleHandoff : copy.turnTitleFirst, []))
     title.id = 'bennett-guide-turn-title'
     card.appendChild(title)
     card.appendChild(el('p', 'bennett-guide-details__note',
-      who.signed.length ? fill(copy.turnSigned, who.signed) : fill(copy.turnNext, who.next)))
+      handoff ? fill(copy.turnSigned, signed) : fill(copy.turnNext, next)))
     return card
   }
 

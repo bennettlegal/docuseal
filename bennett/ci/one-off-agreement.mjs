@@ -61,7 +61,7 @@ export async function runOneOffAgreement({ run, OUT, SIGN, check, step, jud, api
       check('the second person\'s page opens right after the first one signs', page.url().includes(second.slug));
       await page.waitForSelector('submission-form', { state: 'attached', timeout: 60_000 });
       const turn = await page.locator('.bennett-guide-turn').innerText().catch(() => '');
-      check('the second person\'s page says whose turn it is', turn.includes('Sam Sample, it is your turn to sign') && turn.includes('Alex Sample already signed'), turn);
+      check('the second person\'s page says whose turn it is', turn.includes('Now hand this screen to Sam Sample') && turn.includes('Alex Sample already signed'), turn);
       // DocuSeal remembers signatures by email address; one person's must not be offered to the other.
       const offered = await page.locator('submission-form').getAttribute('data-prefill-signature');
       check('the first person\'s signature is not offered to the second', !offered);

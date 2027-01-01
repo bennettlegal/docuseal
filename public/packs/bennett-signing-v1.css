@@ -369,6 +369,30 @@ body.bennett-signer {
   line-height: 1.5;
 }
 
+.bennett-signer .bennett-guide-turn__step {
+  display: inline-block;
+  margin: 0 0 10px;
+  padding: 4px 12px;
+  border-radius: 9999px;
+  background: #fef3c7;
+  color: var(--bl-ink);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.bennett-signer .bennett-guide-turn--handoff {
+  border: 1px solid #86efac;
+  border-left: 6px solid #166534;
+  background: #f0fdf4;
+}
+
+.bennett-signer .bennett-guide-turn--handoff .bennett-guide-turn__step {
+  background: #dcfce7;
+  color: #14532d;
+}
+
 .bennett-signer .bennett-guide-turn .bennett-guide-details__title {
   overflow-wrap: anywhere;
 }
